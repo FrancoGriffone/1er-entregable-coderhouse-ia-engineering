@@ -1,4 +1,4 @@
-"""Cliente de OpenAI que cumple el contrato de BaseLLMClient."""
+"""Cliente de OpenAI."""
 
 from collections.abc import AsyncIterator
 
@@ -11,7 +11,7 @@ from schemas import ChatMessage, LLMResponse, ModelConfig
 
 
 class OpenAIClient(BaseLLMClient):
-    """Traduce el formato común a la API de chat de OpenAI, y su respuesta de vuelta."""
+    """Implementa BaseLLMClient con AsyncOpenAI."""
 
     def __init__(self, model: str, api_key: SecretStr) -> None:
         super().__init__(model, api_key)
@@ -22,16 +22,13 @@ class OpenAIClient(BaseLLMClient):
         )
 
     def _build_request(self, messages: list[ChatMessage], config: ModelConfig) -> dict:
-        """Arma los parámetros que espera OpenAI a partir de nuestros modelos."""
+        """Traduce nuestros modelos al formato de OpenAI."""
         request = {
             "model": self.model,
-            # OpenAI acepta el rol "system" dentro de la lista de mensajes.
             "messages": [message.model_dump() for message in messages],
-            # Nombre actual en OpenAI del límite de tokens de la respuesta.
             "max_completion_tokens": config.max_tokens,
         }
-        # temperature se envía solo si se pidió: los modelos nuevos de OpenAI
-        # (GPT-5 en adelante) solo aceptan el valor por defecto y darían error.
+        # Los modelos nuevos solo aceptan la temperatura por defecto.
         if config.temperature is not None:
             request["temperature"] = config.temperature
         return request
@@ -55,20 +52,15 @@ class OpenAIClient(BaseLLMClient):
                 **self._build_request(messages, config), stream=True
             )
             async for chunk in response:
-                # Algunos fragmentos no traen texto (el primero, el último): se saltan.
+                # Se saltan los fragmentos sin texto.
                 if chunk.choices and chunk.choices[0].delta.content:
                     yield chunk.choices[0].delta.content
         except openai.APIError as exc:
-            # El error puede llegar antes del primer fragmento o a mitad de camino.
             yield self.stream_error(self._describe_error(exc))
 
     @staticmethod
     def _describe_error(exc: openai.APIError) -> str:
-        """Convierte una excepción del SDK en un mensaje claro para el usuario.
-
-        Se revisa de lo más específico a lo más general: varias de estas clases
-        heredan de otras (por ejemplo, APITimeoutError es un APIConnectionError).
-        """
+        """Traduce el error del SDK a un mensaje claro (de lo más específico a lo más general)."""
         if isinstance(exc, openai.AuthenticationError):
             return "OpenAI rechazó la API key. Revisa OPENAI_API_KEY en el archivo .env."
         if isinstance(exc, openai.RateLimitError):

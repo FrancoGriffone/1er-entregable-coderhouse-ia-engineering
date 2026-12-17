@@ -1,12 +1,4 @@
-"""Demuestra que los errores de la API no cortan el programa.
-
-Simula tres fallos con cada proveedor, sin gastar tokens ni necesitar API keys reales:
-  1. API key inválida    -> la API real responde 401.
-  2. Sin conexión de red -> se apunta a un puerto local donde no escucha nadie.
-  3. Rate limit (429)    -> un servidor local falso responde siempre 429.
-
-En los casos 2 y 3 el SDK reintenta solo antes de rendirse, por eso tardan unos segundos.
-"""
+"""Simula errores de la API (key inválida, sin red, rate limit) sin gastar tokens."""
 
 import asyncio
 import os
@@ -17,27 +9,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from llm_manager import AsyncLLMManager
 from schemas import ChatMessage, ModelConfig
 
-# Variables de cada proveedor: API key, dirección del servidor y modelo.
-# Las variables del sistema tienen prioridad sobre el .env, así que alcanza con
-# cambiarlas aquí para que la configuración use la clave falsa.
+# Variables de cada proveedor: API key, URL del servidor y modelo.
 PROVIDER_ENV = {
     "openai": ("OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"),
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL"),
 }
 FAKE_API_KEY = "clave-falsa-para-la-demo"
-# El modelo no importa: ningún pedido llega a ejecutar un modelo real.
 DEMO_MODEL = "modelo-de-prueba"
-UNREACHABLE_URL = "http://127.0.0.1:9"  # Puerto donde no escucha ningún servidor.
+UNREACHABLE_URL = "http://127.0.0.1:9"  # Puerto sin servidor: simula la falta de red.
 
 MESSAGES = [ChatMessage(role="user", content="¿Qué es la entropía?")]
 CONFIG = ModelConfig(max_tokens=50)
 
 
 class RateLimitHandler(BaseHTTPRequestHandler):
-    """Servidor falso que responde a todo con 429 Too Many Requests."""
+    """Servidor falso que responde siempre 429."""
 
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))  # Descarta el pedido.
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
         body = b'{"error": {"type": "rate_limit_error", "message": "Rate limit simulado"}}'
         self.send_response(429)
         self.send_header("Content-Type", "application/json")
@@ -46,18 +35,18 @@ class RateLimitHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def log_message(self, *args) -> None:
-        """No escribe en la consola cada pedido recibido."""
+        """No muestra cada pedido en la consola."""
 
 
 def start_rate_limit_server() -> str:
-    """Levanta el servidor falso en segundo plano y devuelve su dirección."""
+    """Levanta el servidor falso en segundo plano y devuelve su URL."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), RateLimitHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return f"http://127.0.0.1:{server.server_port}"
 
 
 async def run_case(title: str, env_changes: dict[str, str]) -> None:
-    """Cambia variables de entorno, prueba generate() y stream(), y las restaura."""
+    """Prueba generate() y stream() con otras variables de entorno, y después las restaura."""
     previous = {name: os.environ.get(name) for name in env_changes}
     os.environ.update(env_changes)
     try:

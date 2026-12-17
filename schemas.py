@@ -1,20 +1,16 @@
-"""Modelos de datos validados con Pydantic.
-
-Definen la forma de los datos que entran al cliente de LLM, para que un valor
-inválido falle aquí, con un mensaje claro, y no dentro de la llamada a la API.
-"""
+"""Modelos Pydantic de entrada y salida del cliente."""
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-# Roles que entienden las APIs de chat. Cualquier otro valor es un error.
 Role = Literal["system", "user", "assistant"]
 
 
 class ChatMessage(BaseModel):
-    """Un mensaje de la conversación, independiente del proveedor."""
+    """Un mensaje de la conversación."""
 
+    # Rechaza campos desconocidos y quita los espacios de los extremos.
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     role: Role
@@ -22,23 +18,21 @@ class ChatMessage(BaseModel):
 
 
 class ModelConfig(BaseModel):
-    """Parámetros de generación, comunes a todos los proveedores."""
+    """Parámetros de generación."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # None = no se envía y cada modelo usa su valor por defecto. Los modelos nuevos
-    # de OpenAI solo aceptan su valor por defecto, y Anthropic ya no acepta temperature.
+    # None = no se envía y el modelo usa su valor por defecto.
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1024, gt=0)
 
 
 class LLMResponse(BaseModel):
-    """Resultado de generate(): el texto de la respuesta o un error controlado."""
+    """Resultado de generate(): el texto o un mensaje de error."""
 
     content: str = ""
     error: str | None = None
 
     @property
     def ok(self) -> bool:
-        """True si la llamada salió bien."""
         return self.error is None

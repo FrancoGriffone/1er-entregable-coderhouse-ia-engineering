@@ -1,4 +1,4 @@
-"""Elige qué cliente de LLM crear según la configuración."""
+"""Gestor que crea el cliente según LLM_PROVIDER."""
 
 from anthropic_client import AnthropicClient
 from base_client import BaseLLMClient
@@ -7,9 +7,9 @@ from openai_client import OpenAIClient
 
 
 class AsyncLLMManager:
-    """Lee LLM_PROVIDER y devuelve el cliente que corresponde, ya configurado."""
+    """Devuelve el cliente del proveedor configurado."""
 
-    # Registro de proveedores: qué clase de cliente corresponde a cada valor de LLM_PROVIDER.
+    # Valor de LLM_PROVIDER -> clase de cliente.
     PROVIDERS: dict[str, type[BaseLLMClient]] = {
         "openai": OpenAIClient,
         "anthropic": AnthropicClient,
@@ -17,11 +17,7 @@ class AsyncLLMManager:
 
     @classmethod
     def get_client(cls, settings: Settings | None = None) -> BaseLLMClient:
-        """Crea el cliente del proveedor configurado.
-
-        Si no se pasa una configuración, se lee del .env (las variables del
-        sistema tienen prioridad). Lanza ValueError si falta algo o es inválido.
-        """
+        """Crea el cliente. Sin settings, lee el .env; lanza ValueError si falta algo."""
         if settings is None:
             settings = load_settings()
         model, api_key = settings.selected_provider()

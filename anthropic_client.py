@@ -1,4 +1,4 @@
-"""Cliente de Anthropic que cumple el contrato de BaseLLMClient."""
+"""Cliente de Anthropic."""
 
 from collections.abc import AsyncIterator
 
@@ -11,7 +11,7 @@ from schemas import ChatMessage, LLMResponse, ModelConfig
 
 
 class AnthropicClient(BaseLLMClient):
-    """Traduce el formato común a la API de mensajes de Anthropic, y su respuesta de vuelta."""
+    """Implementa BaseLLMClient con AsyncAnthropic."""
 
     def __init__(self, model: str, api_key: SecretStr) -> None:
         super().__init__(model, api_key)
@@ -22,23 +22,19 @@ class AnthropicClient(BaseLLMClient):
         )
 
     def _build_request(self, messages: list[ChatMessage], config: ModelConfig) -> dict:
-        """Arma los parámetros que espera Anthropic a partir de nuestros modelos."""
-        # En Anthropic las instrucciones de sistema van en un parámetro aparte,
-        # no dentro de la lista de mensajes como en OpenAI.
+        """Traduce nuestros modelos al formato de Anthropic."""
+        # El mensaje system va en un parámetro aparte, no en la lista.
         system_parts = [m.content for m in messages if m.role == "system"]
         conversation = [m.model_dump() for m in messages if m.role != "system"]
 
         request = {
             "model": self.model,
             "messages": conversation,
-            # En Anthropic, max_tokens es obligatorio.
-            "max_tokens": config.max_tokens,
+            "max_tokens": config.max_tokens,  # Obligatorio en Anthropic.
         }
         if system_parts:
             request["system"] = "\n\n".join(system_parts)
-        # config.temperature no se envía aunque se haya pedido: la API actual de
-        # Anthropic ya no acepta parámetros de muestreo (temperature, top_p, top_k)
-        # y respondería con error.
+        # temperature no se envía: la API actual de Anthropic no la acepta.
         return request
 
     async def generate(
@@ -50,7 +46,7 @@ class AnthropicClient(BaseLLMClient):
             )
         except anthropic.APIError as exc:
             return LLMResponse(error=self._describe_error(exc))
-        # La respuesta es una lista de bloques (texto, razonamiento...): se unen solo los de texto.
+        # Se unen solo los bloques de texto (puede haber bloques de razonamiento).
         text = "".join(block.text for block in response.content if block.type == "text")
         return LLMResponse(content=text)
 
@@ -61,20 +57,14 @@ class AnthropicClient(BaseLLMClient):
             async with self._client.messages.stream(
                 **self._build_request(messages, config)
             ) as response:
-                # text_stream entrega solo los fragmentos de texto, ya filtrados.
                 async for text in response.text_stream:
                     yield text
         except anthropic.APIError as exc:
-            # El error puede llegar antes del primer fragmento o a mitad de camino.
             yield self.stream_error(self._describe_error(exc))
 
     @staticmethod
     def _describe_error(exc: anthropic.APIError) -> str:
-        """Convierte una excepción del SDK en un mensaje claro para el usuario.
-
-        Se revisa de lo más específico a lo más general: varias de estas clases
-        heredan de otras (por ejemplo, APITimeoutError es un APIConnectionError).
-        """
+        """Traduce el error del SDK a un mensaje claro (de lo más específico a lo más general)."""
         if isinstance(exc, anthropic.AuthenticationError):
             return "Anthropic rechazó la API key. Revisa ANTHROPIC_API_KEY en el archivo .env."
         if isinstance(exc, anthropic.RateLimitError):
